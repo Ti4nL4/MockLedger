@@ -1,0 +1,27 @@
+-- MockLedger v3.2.1 – initial schema.
+-- Source of truth for the DDL design: docs/architecture/ledger-schema.md
+--
+-- TODO(M1):
+--   [ ] assets + partial unique indexes (uq_erc20_asset, uq_native_asset, uq_fiat_asset) + chk_asset_type_fields
+--   [ ] users (minimal: id, display_name, system_role) – FK target for repair_proposals;
+--       login columns are added in 000002
+--   [ ] merchants (default_fee_bps, payout_frozen)
+--   [ ] merchant_api_keys (merchant_id, name, key_prefix, key_hash SHA-256, last_used_at,
+--       revoked_at) – needed by the core API from M1; managed via the portal in M3
+--   [ ] ledger_accounts (chart of accounts, projection class)
+--   [ ] ledger_transactions (DRAFT -> POSTED, effective_block_number) + UPDATE/DELETE guard triggers
+--   [ ] journal_entries (tx_xid xid8 DEFAULT pg_current_xact_id()) + idx_journal_entries_xid_id
+--       + BEFORE INSERT parent FOR UPDATE trigger + BEFORE UPDATE/DELETE append-only trigger
+--   [ ] post_ledger_transaction() + DB roles restricting status writes
+--   [ ] account_balances, projection_watermarks
+--   [ ] idempotency_keys (request_hash)
+--   [ ] payments, payouts (destination_address snapshot)
+--   [ ] aggregate_sequences, outbox_events (UNIQUE aggregate_type, aggregate_id, aggregate_sequence)
+--   [ ] inbox_events
+--
+-- TODO(M2):
+--   [ ] siwe_nonces
+--   [ ] chain_checkpoints, payout_txs, wallet_nonces
+--   [ ] discrepancies, repair_proposals (CHECK operator_id <> approver_id), audit trail
+
+SELECT 1;

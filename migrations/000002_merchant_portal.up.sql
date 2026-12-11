@@ -1,0 +1,23 @@
+-- MockLedger – Control Plane (merchant self-service portal), Milestone 3.
+-- Design: docs/architecture/control-plane.md, docs/adr/005-control-plane-separation.md
+--
+-- Must not alter ledger_transactions, journal_entries, account_balances or any sealing
+-- trigger / posting function from 000001.
+--
+-- TODO(M3):
+--   [ ] ALTER users: email (unique, nullable, citext/lower), password_hash (Argon2id),
+--       wallet_address (unique, nullable, lowercase); CHECK at least one login method
+--   [ ] user_sessions: id, user_id, token_hash (unique), user_agent, ip, expires_at, revoked_at
+--   [ ] ALTER merchants: owner_user_id -> users, business_name
+--   [ ] payout_destinations: id, merchant_id, label, chain_id, address (lowercase),
+--       is_default, is_verified, ownership_signature, unlocked_at, deleted_at;
+--       partial unique (merchant_id, chain_id, address) WHERE deleted_at IS NULL;
+--       partial unique (merchant_id) WHERE is_default AND deleted_at IS NULL
+--   [ ] ALTER payouts: destination_id -> payout_destinations (nullable; payouts keep
+--       their own destination_address snapshot for audit)
+--   [ ] webhook_endpoints: id, merchant_id, url, secret_ciphertext, secret_version,
+--       is_active, created_at, rotated_at
+--   [ ] webhook_deliveries (optional): outbox_event_id, endpoint_id, attempt, status_code,
+--       error, delivered_at – feeds delivery history + manual retry
+
+SELECT 1;

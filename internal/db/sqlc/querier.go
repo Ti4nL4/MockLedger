@@ -12,16 +12,29 @@ import (
 )
 
 type Querier interface {
+	// ClaimIdempotencyKey returns no row when the merchant already used the key. The
+	// conflicting insert waits for a concurrent claim of the same key to commit or roll back.
+	ClaimIdempotencyKey(ctx context.Context, arg ClaimIdempotencyKeyParams) (uuid.UUID, error)
 	CreateAsset(ctx context.Context, arg CreateAssetParams) (LedgerAsset, error)
 	CreateLedgerAccount(ctx context.Context, arg CreateLedgerAccountParams) (LedgerLedgerAccount, error)
 	CreateLedgerTransaction(ctx context.Context, arg CreateLedgerTransactionParams) (uuid.UUID, error)
 	CreateMerchant(ctx context.Context, arg CreateMerchantParams) (LedgerMerchant, error)
+	CreatePayment(ctx context.Context, arg CreatePaymentParams) (PayPayment, error)
+	CreatePayout(ctx context.Context, arg CreatePayoutParams) (PayPayout, error)
 	GetAccountBalance(ctx context.Context, ledgerAccountID uuid.UUID) (decimal.Decimal, error)
 	GetAsset(ctx context.Context, assetID uuid.UUID) (LedgerAsset, error)
+	GetIdempotencyKey(ctx context.Context, arg GetIdempotencyKeyParams) (PayIdempotencyKey, error)
 	GetLedgerTransaction(ctx context.Context, id uuid.UUID) (LedgerLedgerTransaction, error)
+	// FOR SHARE makes a concurrent payout_frozen update wait until this transaction ends.
+	GetMerchantForShare(ctx context.Context, id uuid.UUID) (LedgerMerchant, error)
+	GetPayment(ctx context.Context, id uuid.UUID) (PayPayment, error)
+	GetPayout(ctx context.Context, id uuid.UUID) (PayPayout, error)
 	// InsertJournalEntry takes asset_id from the referenced ledger account. It returns
 	// no row when the account does not exist.
 	InsertJournalEntry(ctx context.Context, arg InsertJournalEntryParams) (int64, error)
+	// LockMerchantBalances locks the balance rows of the given merchant account codes in
+	// ledger_account_id order, the same order ledger.post_ledger_transaction locks them.
+	LockMerchantBalances(ctx context.Context, arg LockMerchantBalancesParams) ([]LockMerchantBalancesRow, error)
 	PostLedgerTransaction(ctx context.Context, ledgerTransactionID uuid.UUID) error
 }
 

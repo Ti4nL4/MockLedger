@@ -5,73 +5,25 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
-	_ "github.com/golang-migrate/migrate/v4/source/file"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/Ti4nL4/MockLedger/internal/asset"
 	"github.com/Ti4nL4/MockLedger/internal/db/sqlc"
 	"github.com/Ti4nL4/MockLedger/internal/id"
+	"github.com/Ti4nL4/MockLedger/internal/testdb"
 )
 
 var testPool *pgxpool.Pool
 
 func TestMain(m *testing.M) {
-	os.Exit(runTests(m))
-}
-
-func runTests(m *testing.M) int {
-	ctx := context.Background()
-
-	container, err := tcpostgres.Run(ctx, "postgres:18-alpine",
-		tcpostgres.WithDatabase("mockledger"),
-		tcpostgres.WithUsername("mockledger"),
-		tcpostgres.WithPassword("mockledger"),
-		tcpostgres.BasicWaitStrategies(),
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "start postgres container: %v\n", err)
-		return 1
-	}
-	defer func() { _ = testcontainers.TerminateContainer(container) }()
-
-	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "connection string: %v\n", err)
-		return 1
-	}
-
-	// golang-migrate sends each file as one multi-statement Exec, so plpgsql bodies stay intact.
-	mig, err := migrate.New("file://../../migrations", "pgx5://"+strings.TrimPrefix(dsn, "postgres://"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "init migrate: %v\n", err)
-		return 1
-	}
-	if err := mig.Migrate(1); err != nil {
-		fmt.Fprintf(os.Stderr, "apply 000001: %v\n", err)
-		return 1
-	}
-	_, _ = mig.Close()
-
-	testPool, err = pgxpool.New(ctx, dsn)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "open pool: %v\n", err)
-		return 1
-	}
-	defer testPool.Close()
-
-	return m.Run()
+	os.Exit(testdb.Run(m, &testPool))
 }
 
 type fixture struct {

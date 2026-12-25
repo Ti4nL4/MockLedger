@@ -128,6 +128,21 @@ func (q *Queries) GetLedgerTransaction(ctx context.Context, id uuid.UUID) (Ledge
 	return i, err
 }
 
+const getMerchantForShare = `-- name: GetMerchantForShare :one
+SELECT id, default_fee_bps, payout_frozen
+FROM ledger.merchants
+WHERE id = $1
+FOR SHARE
+`
+
+// FOR SHARE makes a concurrent payout_frozen update wait until this transaction ends.
+func (q *Queries) GetMerchantForShare(ctx context.Context, id uuid.UUID) (LedgerMerchant, error) {
+	row := q.db.QueryRow(ctx, getMerchantForShare, id)
+	var i LedgerMerchant
+	err := row.Scan(&i.ID, &i.DefaultFeeBps, &i.PayoutFrozen)
+	return i, err
+}
+
 const insertJournalEntry = `-- name: InsertJournalEntry :one
 INSERT INTO ledger.journal_entries (ledger_transaction_id, ledger_account_id, asset_id, direction, amount)
 SELECT $1::uuid, la.id, la.asset_id, $2::text, $3::numeric
@@ -155,6 +170,51 @@ func (q *Queries) InsertJournalEntry(ctx context.Context, arg InsertJournalEntry
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const lockMerchantBalances = `-- name: LockMerchantBalances :many
+SELECT la.id AS ledger_account_id, la.account_code, ab.balance
+FROM ledger.ledger_accounts la
+JOIN ledger.account_balances ab ON ab.ledger_account_id = la.id
+WHERE la.merchant_id = $1::uuid
+  AND la.asset_id = $2::uuid
+  AND la.account_code = ANY ($3::text[])
+ORDER BY la.id
+FOR UPDATE OF ab
+`
+
+type LockMerchantBalancesParams struct {
+	MerchantID   uuid.UUID `json:"merchant_id"`
+	AssetID      uuid.UUID `json:"asset_id"`
+	AccountCodes []string  `json:"account_codes"`
+}
+
+type LockMerchantBalancesRow struct {
+	LedgerAccountID uuid.UUID       `json:"ledger_account_id"`
+	AccountCode     string          `json:"account_code"`
+	Balance         decimal.Decimal `json:"balance"`
+}
+
+// LockMerchantBalances locks the balance rows of the given merchant account codes in
+// ledger_account_id order, the same order ledger.post_ledger_transaction locks them.
+func (q *Queries) LockMerchantBalances(ctx context.Context, arg LockMerchantBalancesParams) ([]LockMerchantBalancesRow, error) {
+	rows, err := q.db.Query(ctx, lockMerchantBalances, arg.MerchantID, arg.AssetID, arg.AccountCodes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockMerchantBalancesRow{}
+	for rows.Next() {
+		var i LockMerchantBalancesRow
+		if err := rows.Scan(&i.LedgerAccountID, &i.AccountCode, &i.Balance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const postLedgerTransaction = `-- name: PostLedgerTransaction :exec

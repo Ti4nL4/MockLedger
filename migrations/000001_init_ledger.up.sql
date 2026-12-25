@@ -382,9 +382,60 @@ BEGIN
     PERFORM set_config('ledger.sealing_tx', '', true);
 END $$;
 
--- TODO(M1): pay schema
---   [ ] pay.idempotency_keys (request_hash)
---   [ ] pay.payments, pay.payouts (destination_address snapshot)
+-- ---------------------------------------------------------------------------
+-- 6. pay: idempotency keys, payments, payouts
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE pay.idempotency_keys (
+    id              UUID        NOT NULL,
+    merchant_id     UUID        NOT NULL REFERENCES ledger.merchants (id),
+    idempotency_key TEXT        NOT NULL,
+    request_hash    BYTEA       NOT NULL,
+    resource_type   TEXT        NOT NULL,
+    -- Not a foreign key: it points at pay.payments or pay.payouts depending on resource_type.
+    resource_id     UUID        NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (id),
+    CONSTRAINT uq_idempotency_keys_merchant_key UNIQUE (merchant_id, idempotency_key),
+    CONSTRAINT chk_idempotency_keys_id_v7 CHECK (ledger.is_uuid_v7(id)),
+    CONSTRAINT chk_idempotency_keys_resource_id_v7 CHECK (ledger.is_uuid_v7(resource_id)),
+    CONSTRAINT chk_idempotency_keys_resource_type CHECK (resource_type IN ('payment', 'payout'))
+);
+
+CREATE TABLE pay.payments (
+    id              UUID          NOT NULL,
+    merchant_id     UUID          NOT NULL REFERENCES ledger.merchants (id),
+    asset_id        UUID          NOT NULL REFERENCES ledger.assets (asset_id),
+    amount          NUMERIC(78,0) NOT NULL,
+    fee_bps         INT           NOT NULL,
+    fee             NUMERIC(78,0) NOT NULL,
+    merchant_amount NUMERIC(78,0) NOT NULL,
+    expires_at      TIMESTAMPTZ   NOT NULL,
+    status          TEXT          NOT NULL DEFAULT 'pending',
+    created_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    PRIMARY KEY (id),
+    CONSTRAINT chk_payments_id_v7 CHECK (ledger.is_uuid_v7(id)),
+    CONSTRAINT chk_payments_status CHECK (status IN ('pending', 'confirming', 'safe_confirmed', 'succeeded')),
+    CONSTRAINT chk_payments_non_negative CHECK (amount >= 0 AND fee >= 0 AND merchant_amount >= 0 AND fee_bps >= 0),
+    -- div truncates, which equals floor for non-negative operands.
+    CONSTRAINT chk_payments_fee CHECK (fee = div(amount * fee_bps, 10000) AND merchant_amount = amount - fee)
+);
+
+CREATE TABLE pay.payouts (
+    id                  UUID          NOT NULL,
+    merchant_id         UUID          NOT NULL REFERENCES ledger.merchants (id),
+    asset_id            UUID          NOT NULL REFERENCES ledger.assets (asset_id),
+    amount              NUMERIC(78,0) NOT NULL,
+    destination_address TEXT          NOT NULL,
+    status              TEXT          NOT NULL DEFAULT 'pending',
+    created_at          TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    PRIMARY KEY (id),
+    CONSTRAINT chk_payouts_id_v7 CHECK (ledger.is_uuid_v7(id)),
+    CONSTRAINT chk_payouts_status CHECK (status IN ('pending', 'succeeded', 'failed')),
+    CONSTRAINT chk_payouts_amount CHECK (amount >= 0),
+    CONSTRAINT chk_payouts_destination_lowercase CHECK (destination_address = lower(destination_address))
+);
+
 -- TODO(M1): messaging schema
 --   [ ] messaging.aggregate_sequences, messaging.outbox_events (UNIQUE aggregate_type, aggregate_id, aggregate_sequence)
 --   [ ] messaging.inbox_events

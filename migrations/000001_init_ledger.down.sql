@@ -1,5 +1,9 @@
 -- Reverts 000001_init_ledger.up.sql in reverse order.
 
+DROP TABLE pay.payouts;
+DROP TABLE pay.payments;
+DROP TABLE pay.idempotency_keys;
+
 DROP FUNCTION ledger.post_ledger_transaction(UUID);
 
 DROP TRIGGER trg_ledger_transactions_seal_only ON ledger.ledger_transactions;

@@ -78,3 +78,36 @@ type LedgerProjectionWatermark struct {
 	WatermarkXid       pgtype.Uint64 `json:"watermark_xid"`
 	WatermarkJournalID int64         `json:"watermark_journal_id"`
 }
+
+type PayIdempotencyKey struct {
+	ID             uuid.UUID          `json:"id"`
+	MerchantID     uuid.UUID          `json:"merchant_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	RequestHash    []byte             `json:"request_hash"`
+	ResourceType   string             `json:"resource_type"`
+	ResourceID     uuid.UUID          `json:"resource_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PayPayment struct {
+	ID             uuid.UUID          `json:"id"`
+	MerchantID     uuid.UUID          `json:"merchant_id"`
+	AssetID        uuid.UUID          `json:"asset_id"`
+	Amount         decimal.Decimal    `json:"amount"`
+	FeeBps         int32              `json:"fee_bps"`
+	Fee            decimal.Decimal    `json:"fee"`
+	MerchantAmount decimal.Decimal    `json:"merchant_amount"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	Status         string             `json:"status"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type PayPayout struct {
+	ID                 uuid.UUID          `json:"id"`
+	MerchantID         uuid.UUID          `json:"merchant_id"`
+	AssetID            uuid.UUID          `json:"asset_id"`
+	Amount             decimal.Decimal    `json:"amount"`
+	DestinationAddress string             `json:"destination_address"`
+	Status             string             `json:"status"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}

@@ -34,3 +34,22 @@ SELECT ledger.post_ledger_transaction(sqlc.arg(ledger_transaction_id)::uuid);
 SELECT balance
 FROM ledger.account_balances
 WHERE ledger_account_id = $1;
+
+-- FOR SHARE makes a concurrent payout_frozen update wait until this transaction ends.
+-- name: GetMerchantForShare :one
+SELECT *
+FROM ledger.merchants
+WHERE id = $1
+FOR SHARE;
+
+-- LockMerchantBalances locks the balance rows of the given merchant account codes in
+-- ledger_account_id order, the same order ledger.post_ledger_transaction locks them.
+-- name: LockMerchantBalances :many
+SELECT la.id AS ledger_account_id, la.account_code, ab.balance
+FROM ledger.ledger_accounts la
+JOIN ledger.account_balances ab ON ab.ledger_account_id = la.id
+WHERE la.merchant_id = sqlc.arg(merchant_id)::uuid
+  AND la.asset_id = sqlc.arg(asset_id)::uuid
+  AND la.account_code = ANY (sqlc.arg(account_codes)::text[])
+ORDER BY la.id
+FOR UPDATE OF ab;

@@ -118,56 +118,79 @@ func (s *Store) OpenAccount(ctx context.Context, code AccountCode, assetID uuid.
 // fewer than two lines, unbalanced lines or a negative spendable balance, rolls the
 // whole transaction back.
 func (s *Store) Post(ctx context.Context, t Transaction) (uuid.UUID, error) {
-	if t.TxType == "" {
-		return uuid.Nil, fmt.Errorf("%w: tx_type is required", ErrInvalidLine)
+	if err := t.validate(); err != nil {
+		return uuid.Nil, err
 	}
-	for i, l := range t.Lines {
-		if err := l.validate(); err != nil {
-			return uuid.Nil, fmt.Errorf("line %d: %w", i, err)
-		}
-	}
-
-	txID, err := id.New()
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("ledger: new transaction id: %w", err)
-	}
-	err = s.inTx(ctx, func(q *sqlc.Queries) error {
+	var txID uuid.UUID
+	err := s.inTx(ctx, func(q *sqlc.Queries) error {
 		var err error
-		txID, err = q.CreateLedgerTransaction(ctx, sqlc.CreateLedgerTransactionParams{
-			ID:                   txID,
-			TxType:               string(t.TxType),
-			ReferenceType:        t.ReferenceType,
-			ReferenceID:          t.ReferenceID,
-			EffectiveBlockNumber: t.EffectiveBlockNumber,
-		})
-		if err != nil {
-			return fmt.Errorf("ledger: insert draft: %w", err)
-		}
-
-		for i, l := range t.Lines {
-			_, err := q.InsertJournalEntry(ctx, sqlc.InsertJournalEntryParams{
-				LedgerTransactionID: txID,
-				LedgerAccountID:     l.AccountID,
-				Direction:           string(l.Direction),
-				Amount:              l.Amount,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("line %d: %w: %s", i, ErrUnknownAccount, l.AccountID)
-			}
-			if err != nil {
-				return fmt.Errorf("ledger: insert line %d: %w", i, err)
-			}
-		}
-
-		if err := q.PostLedgerTransaction(ctx, txID); err != nil {
-			return fmt.Errorf("ledger: post %s: %w", txID, err)
-		}
-		return nil
+		txID, err = write(ctx, q, t)
+		return err
 	})
 	if err != nil {
 		return uuid.Nil, err
 	}
 	return txID, nil
+}
+
+// PostTx does what Post does inside the caller's transaction, so a business write and
+// its ledger posting commit or roll back together. The caller owns commit and rollback;
+// after an error the transaction is aborted and must be rolled back.
+func PostTx(ctx context.Context, tx pgx.Tx, t Transaction) (uuid.UUID, error) {
+	if err := t.validate(); err != nil {
+		return uuid.Nil, err
+	}
+	return write(ctx, sqlc.New(tx), t)
+}
+
+// write inserts the DRAFT header and its lines and seals them. q must be bound to an
+// open transaction.
+func write(ctx context.Context, q *sqlc.Queries, t Transaction) (uuid.UUID, error) {
+	txID, err := id.New()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("ledger: new transaction id: %w", err)
+	}
+	if _, err := q.CreateLedgerTransaction(ctx, sqlc.CreateLedgerTransactionParams{
+		ID:                   txID,
+		TxType:               string(t.TxType),
+		ReferenceType:        t.ReferenceType,
+		ReferenceID:          t.ReferenceID,
+		EffectiveBlockNumber: t.EffectiveBlockNumber,
+	}); err != nil {
+		return uuid.Nil, fmt.Errorf("ledger: insert draft: %w", err)
+	}
+
+	for i, l := range t.Lines {
+		_, err := q.InsertJournalEntry(ctx, sqlc.InsertJournalEntryParams{
+			LedgerTransactionID: txID,
+			LedgerAccountID:     l.AccountID,
+			Direction:           string(l.Direction),
+			Amount:              l.Amount,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, fmt.Errorf("line %d: %w: %s", i, ErrUnknownAccount, l.AccountID)
+		}
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("ledger: insert line %d: %w", i, err)
+		}
+	}
+
+	if err := q.PostLedgerTransaction(ctx, txID); err != nil {
+		return uuid.Nil, fmt.Errorf("ledger: post %s: %w", txID, err)
+	}
+	return txID, nil
+}
+
+func (t Transaction) validate() error {
+	if t.TxType == "" {
+		return fmt.Errorf("%w: tx_type is required", ErrInvalidLine)
+	}
+	for i, l := range t.Lines {
+		if err := l.validate(); err != nil {
+			return fmt.Errorf("line %d: %w", i, err)
+		}
+	}
+	return nil
 }
 
 func (l Line) validate() error {
